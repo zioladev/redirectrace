@@ -1,0 +1,6 @@
+services:
+  - type: web
+    name: redirectrace
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    plan: free

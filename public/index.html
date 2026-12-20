@@ -1,0 +1,286 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>redirectrace — watch your URL bounce to the finish</title>
+<meta name="description" content="Paste a URL. See every redirect hop it takes, with the status code and milliseconds for each — drawn as a race path.">
+<meta property="og:title" content="redirectrace — watch your URL bounce to the finish">
+<meta property="og:description" content="Paste a URL. See every redirect hop it takes, with the status code and milliseconds for each.">
+<meta property="og:type" content="website">
+<meta name="twitter:card" content="summary">
+<style>
+  :root {
+    --bg: #0b0a08;
+    --panel: #14120e;
+    --line: #2a261e;
+    --ink: #f2ede3;
+    --muted: #a89f8d;
+    --faint: #6f675a;
+    --brass: #c19a4b;
+    --brass-dim: #8a6f35;
+    --ok: #7fb069;
+    --bad: #d96a5a;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: Georgia, "Times New Roman", serif;
+    color: var(--ink);
+    background: var(--bg);
+    -webkit-font-smoothing: antialiased;
+  }
+  .topbar {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 14px 28px;
+    border-bottom: 1px solid var(--line);
+  }
+  .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 15px; letter-spacing: .01em; }
+  .brand .mark {
+    width: 22px; height: 22px; border-radius: 6px;
+    background: var(--brass); color: #0b0a08;
+    display: inline-flex; align-items: center; justify-content: center;
+    font-size: 13px; font-family: ui-monospace, Menlo, monospace;
+  }
+  .brand small { color: var(--muted); font-weight: 400; font-family: ui-monospace, Menlo, monospace; font-size: 12px; }
+  .topbar button {
+    border: 1px solid var(--line); background: transparent; border-radius: 8px;
+    padding: 7px 14px; font-size: 13px; cursor: pointer; color: var(--ink);
+    font-family: ui-monospace, Menlo, monospace;
+  }
+  .topbar button:hover { border-color: var(--brass); color: var(--brass); }
+  main { max-width: 860px; margin: 0 auto; padding: 52px 28px 40px; }
+  h1 { font-size: 36px; letter-spacing: -0.01em; margin: 0 0 10px; font-weight: 700; line-height: 1.15; }
+  h1 .arrow { color: var(--brass); font-weight: 400; }
+  .sub { color: var(--muted); font-size: 16px; margin: 0 0 28px; line-height: 1.5; }
+  .urlrow { display: flex; gap: 10px; }
+  .urlrow input {
+    flex: 1; font-size: 15px; padding: 13px 16px;
+    border: 1px solid var(--line); border-radius: 10px; outline: none;
+    background: var(--panel); color: var(--ink);
+    font-family: ui-monospace, "SF Mono", Menlo, monospace;
+  }
+  .urlrow input:focus { border-color: var(--brass); }
+  .urlrow input::placeholder { color: var(--faint); }
+  .urlrow button {
+    background: var(--brass); color: #0b0a08; border: 0; border-radius: 10px;
+    padding: 0 26px; font-size: 15px; font-weight: 700; cursor: pointer;
+    font-family: Georgia, "Times New Roman", serif;
+  }
+  .urlrow button:hover { background: #d4af63; }
+  .urlrow button:disabled { opacity: .55; cursor: default; }
+  .status { min-height: 22px; margin: 14px 2px 0; font-size: 13px; color: var(--muted); font-family: ui-monospace, Menlo, monospace; }
+  .status.err { color: var(--bad); }
+  #results { display: none; margin-top: 24px; }
+  .summary {
+    display: flex; gap: 28px; flex-wrap: wrap;
+    border-top: 1px solid var(--line); border-bottom: 1px solid var(--line);
+    padding: 16px 2px; margin-bottom: 8px;
+  }
+  .summary .stat .num {
+    font-size: 30px; font-weight: 700; color: var(--ink); line-height: 1.1;
+    font-variant-numeric: tabular-nums;
+  }
+  .summary .stat .num em { font-style: normal; font-size: 16px; color: var(--brass); }
+  .summary .stat .lbl {
+    font-size: 11px; text-transform: uppercase; letter-spacing: .1em;
+    color: var(--faint); margin-top: 4px; font-family: ui-monospace, Menlo, monospace;
+  }
+  .verdict {
+    margin: 14px 0 4px; font-size: 15px; color: var(--ink);
+    border-left: 3px solid var(--brass); padding-left: 12px; line-height: 1.5;
+  }
+  .verdict.bad { border-left-color: var(--bad); }
+  .verdict .v { color: var(--brass); font-weight: 700; }
+  .verdict.bad .v { color: var(--bad); }
+  /* the race path */
+  .race { list-style: none; margin: 18px 0 0; padding: 0; }
+  .hop { position: relative; padding: 0 0 26px 44px; }
+  .hop:last-child { padding-bottom: 6px; }
+  .hop::before {
+    content: ""; position: absolute; left: 13px; top: 30px; bottom: 0;
+    width: 1px; background: var(--line);
+  }
+  .hop:last-child::before { display: none; }
+  .hop .dot {
+    position: absolute; left: 0; top: 2px; width: 27px; height: 27px;
+    border-radius: 50%; border: 1px solid var(--brass);
+    background: var(--bg); color: var(--brass);
+    display: flex; align-items: center; justify-content: center;
+    font-size: 12px; font-family: ui-monospace, Menlo, monospace; font-weight: 700;
+  }
+  .hop.final .dot { background: var(--brass); color: #0b0a08; }
+  .hop.err .dot { border-color: var(--bad); color: var(--bad); }
+  .hop .badge {
+    display: inline-block; font-family: ui-monospace, Menlo, monospace;
+    font-size: 12px; font-weight: 700; padding: 2px 8px; border-radius: 5px;
+    margin-right: 8px; vertical-align: middle;
+  }
+  .badge.r3 { background: #2a2113; color: var(--brass); border: 1px solid var(--brass-dim); }
+  .badge.r2 { background: #16200f; color: var(--ok); border: 1px solid #3d5a2e; }
+  .badge.r4, .badge.r5 { background: #2a1410; color: var(--bad); border: 1px solid #6e2f26; }
+  .badge.none { background: var(--panel); color: var(--muted); border: 1px solid var(--line); }
+  .hop .ms {
+    font-family: ui-monospace, Menlo, monospace; font-size: 13px; color: var(--muted);
+    font-variant-numeric: tabular-nums;
+  }
+  .hop .ms b { color: var(--ink); font-weight: 700; }
+  .hop .url {
+    margin-top: 6px; font-family: ui-monospace, Menlo, monospace; font-size: 13px;
+    color: var(--ink); word-break: break-all; line-height: 1.5;
+  }
+  .hop .url .host { color: var(--brass); }
+  .hop .note { margin-top: 4px; font-size: 13px; color: var(--muted); font-style: italic; }
+  .hop .bar {
+    margin-top: 8px; height: 4px; border-radius: 2px; background: var(--line);
+    overflow: hidden; max-width: 420px;
+  }
+  .hop .bar i { display: block; height: 100%; background: var(--brass); border-radius: 2px; }
+  .hop.final .bar i { background: var(--ok); }
+  .hop .flag {
+    font-size: 11px; text-transform: uppercase; letter-spacing: .1em; color: var(--ok);
+    font-family: ui-monospace, Menlo, monospace; margin-left: 8px;
+  }
+  footer {
+    border-top: 1px solid var(--line); margin-top: 48px; padding: 18px 28px;
+    display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+    font-size: 12.5px; color: var(--muted);
+  }
+  footer .stats { font-family: ui-monospace, Menlo, monospace; color: var(--brass); }
+  @media (max-width: 640px) {
+    h1 { font-size: 28px; }
+    .summary { gap: 18px; }
+  }
+</style>
+</head>
+<body>
+  <div class="topbar">
+    <div class="brand"><span class="mark">↝</span> redirectrace <small>one URL, every hop, in milliseconds</small></div>
+    <button id="sampleBtn" type="button">Sample</button>
+  </div>
+
+  <main>
+    <h1>Paste a URL<span class="arrow"> → </span>watch it race</h1>
+    <p class="sub">Your link bounces through redirects before it lands. Here is every hop — status code and milliseconds — drawn as a race path.</p>
+
+    <div class="urlrow">
+      <input id="urlInput" type="text" placeholder="http://github.com" autocomplete="off" spellcheck="false">
+      <button id="goBtn" type="button">Race it</button>
+    </div>
+    <div class="status" id="status"></div>
+
+    <div id="results">
+      <div class="summary" id="summary"></div>
+      <div class="verdict" id="verdict"></div>
+      <ol class="race" id="race"></ol>
+    </div>
+  </main>
+
+  <footer>
+    <span>One tool: the server follows each redirect by hand and times it.</span>
+    <span class="stats" id="stats"></span>
+  </footer>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const input = $("urlInput"), goBtn = $("goBtn"), status = $("status");
+
+function esc(s) {
+  return String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+}
+function hostOf(u) { try { return new URL(u).hostname; } catch { return u; } }
+function badgeClass(s) {
+  if (s == null) return "none";
+  if (s >= 200 && s < 300) return "r2";
+  if (s >= 300 && s < 400) return "r3";
+  if (s >= 400 && s < 500) return "r4";
+  return "r5";
+}
+
+async function run() {
+  const url = input.value.trim();
+  if (!url) { status.textContent = "Paste a URL first."; status.className = "status err"; return; }
+  goBtn.disabled = true;
+  status.className = "status";
+  status.textContent = "racing…";
+  $("results").style.display = "none";
+  try {
+    const res = await fetch("/api/trace?url=" + encodeURIComponent(url));
+    const data = await res.json();
+    if (!data.ok) {
+      // Even on failure, show any hops we got before the error.
+      if (data.hops && data.hops.length) render(data, true);
+      throw new Error(data.error || "Something went wrong.");
+    }
+    render(data, false);
+    status.textContent = "traced " + hostOf(data.finalUrl);
+    $("stats").textContent = data.totalMs + " ms total · " + data.hopCount + (data.hopCount === 1 ? " hop" : " hops");
+  } catch (e) {
+    status.textContent = e.message;
+    status.className = "status err";
+    $("stats").textContent = "";
+  } finally {
+    goBtn.disabled = false;
+  }
+}
+
+function render(data, failed) {
+  const hops = data.hops || [];
+  const maxMs = Math.max(1, ...hops.map((h) => h.ms || 0));
+  const last = hops[hops.length - 1];
+  const finalStatus = last && last.status != null ? last.status : "—";
+
+  $("summary").innerHTML =
+    `<div class="stat"><div class="num">${data.hopCount}</div><div class="lbl">${data.hopCount === 1 ? "hop" : "hops"}</div></div>` +
+    `<div class="stat"><div class="num">${data.totalMs}<em> ms</em></div><div class="lbl">total time</div></div>` +
+    `<div class="stat"><div class="num">${esc(finalStatus)}</div><div class="lbl">final status</div></div>` +
+    `<div class="stat"><div class="num">${data.redirectCount != null ? data.redirectCount : Math.max(0, data.hopCount - 1)}</div><div class="lbl">redirects</div></div>`;
+
+  let verdict;
+  if (failed) {
+    verdict = `<span class="v">Race stopped early.</span> ${esc(data.error || "")}`;
+    $("verdict").className = "verdict bad";
+  } else if (data.outcome === "loop") {
+    verdict = `<span class="v">Redirect loop.</span> The chain came back to a URL it had already visited — it would bounce forever.`;
+    $("verdict").className = "verdict bad";
+  } else if (data.outcome === "too-many") {
+    verdict = `<span class="v">Too many hops.</span> Still redirecting after 10 hops — something is misconfigured.`;
+    $("verdict").className = "verdict bad";
+  } else if (data.hopCount === 1) {
+    verdict = `<span class="v">No redirects — direct landing.</span> The URL goes straight to the finish in one hop.`;
+    $("verdict").className = "verdict";
+  } else {
+    verdict = `<span class="v">${data.hopCount} hops to the finish.</span> Every bounce before the page you actually wanted.`;
+    $("verdict").className = "verdict";
+  }
+  $("verdict").innerHTML = verdict;
+
+  $("race").innerHTML = hops.map((h, i) => {
+    const isFinal = i === hops.length - 1 && !failed && data.outcome !== "loop";
+    const isErr = h.status == null || h.status >= 400;
+    const badge = h.status == null ? "—" : h.status + (h.statusText ? " " + h.statusText : "");
+    let u;
+    try {
+      const parsed = new URL(h.url);
+      u = `<span class="host">${esc(parsed.host)}</span>${esc(parsed.pathname + parsed.search + parsed.hash)}`;
+    } catch { u = esc(h.url); }
+    return `<li class="hop${isFinal ? " final" : ""}${isErr ? " err" : ""}">` +
+      `<span class="dot">${i + 1}</span>` +
+      `<span class="badge ${badgeClass(h.status)}">${esc(badge)}</span>` +
+      `<span class="ms"><b>${h.ms}</b> ms${isFinal ? '<span class="flag">🏁 finish</span>' : ""}</span>` +
+      `<div class="url">${u}</div>` +
+      (h.note ? `<div class="note">${esc(h.note)}</div>` : "") +
+      `<div class="bar"><i style="width:${Math.max(2, Math.round((h.ms / maxMs) * 100))}%"></i></div>` +
+      `</li>`;
+  }).join("");
+
+  $("results").style.display = "block";
+  $("results").scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
+goBtn.addEventListener("click", run);
+input.addEventListener("keydown", (e) => { if (e.key === "Enter") run(); });
+$("sampleBtn").addEventListener("click", () => { input.value = "http://github.com"; run(); });
+</script>
+</body>
+</html>
